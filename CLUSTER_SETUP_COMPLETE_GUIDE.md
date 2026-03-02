@@ -250,6 +250,7 @@ tail -f backend/logs/combined.log
    node scripts/backup-database.js
    ```
 
+
 2. **Verify Chain Integrity**
    ```bash
    curl http://localhost:5000/api/v1/ledger/verify-chain
