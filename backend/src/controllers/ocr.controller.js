@@ -14,12 +14,12 @@ export const processReceiptOCR = async (req, res) => {
       });
     }
 
-    const allowedMimes = ['image/jpeg', 'image/png', 'image/jpg', 'image/webp'];
+    const allowedMimes = ['image/jpeg', 'image/png', 'image/jpg', 'image/webp', 'image/gif'];
     if (!allowedMimes.includes(req.file.mimetype)) {
       fs.unlinkSync(req.file.path);
       return res.status(400).json({
         success: false,
-        message: 'Only image files (JPEG, PNG, WebP) are supported',
+        message: 'OCR supports image files only (JPEG, PNG, WebP, GIF)',
       });
     }
 

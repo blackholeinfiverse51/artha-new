@@ -36,6 +36,7 @@ const ExpenseCreate = () => {
   const [files, setFiles] = useState([]);
   const [scanning, setScanning] = useState(false);
   const [dragActive, setDragActive] = useState(false);
+  const [ocrResult, setOcrResult] = useState(null);
 
   const {
     register,
@@ -119,11 +120,21 @@ const ExpenseCreate = () => {
   }, []);
 
   const handleFiles = (fileList) => {
-    const newFiles = Array.from(fileList).filter((file) => {
+    if (!fileList || fileList.length === 0) {
+      return;
+    }
+
+    const allFiles = Array.from(fileList);
+    const newFiles = allFiles.filter((file) => {
       const isValid = file.type.startsWith('image/') || file.type === 'application/pdf';
       const isSmallEnough = file.size <= 10 * 1024 * 1024; // 10MB
       return isValid && isSmallEnough;
     });
+
+    const rejectedCount = allFiles.length - newFiles.length;
+    if (rejectedCount > 0) {
+      toast.error('Some files were skipped. Use image or PDF files up to 10MB.');
+    }
 
     if (files.length + newFiles.length > 5) {
       toast.error('Maximum 5 files allowed');
@@ -143,25 +154,59 @@ const ExpenseCreate = () => {
       return;
     }
 
+    const scanFile = files.find((file) => file.type.startsWith('image/'));
+    if (!scanFile) {
+      toast.error('OCR scanning supports image files only. Please upload JPG/PNG/WebP.');
+      return;
+    }
+
     setScanning(true);
     try {
       const formData = new FormData();
-      formData.append('receipt', files[0]);
+      formData.append('receipt', scanFile);
 
       const response = await api.post('/expenses/ocr', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
 
-      const { vendor, amount, date, gstAmount } = response.data.data;
-      
+      const payload = response.data.data || {};
+      const extracted = payload.extracted_data || {};
+
+      const vendor = payload.vendor ?? extracted.vendor ?? null;
+      const amount = payload.amount ?? extracted.amount ?? null;
+      const date = payload.date ?? extracted.date ?? null;
+      const gstAmount = payload.gstAmount ?? payload.taxAmount ?? extracted.tax ?? null;
+
       if (vendor) setValue('vendor', vendor);
-      if (amount) setValue('amount', amount);
+      if (amount !== null && amount !== undefined) setValue('amount', Number(amount));
       if (date) setValue('date', date);
-      if (gstAmount) setValue('gstAmount', gstAmount);
+      if (gstAmount !== null && gstAmount !== undefined) setValue('gstAmount', Number(gstAmount));
+
+      const normalizedConfidence =
+        payload.confidence_score ??
+        (typeof payload.confidence === 'number' ? payload.confidence / 100 : null);
+
+      setOcrResult({
+        extracted: {
+          vendor: extracted.vendor ?? payload.vendor ?? null,
+          invoice_number: extracted.invoice_number ?? payload.invoiceNumber ?? null,
+          amount: extracted.amount ?? payload.amount ?? null,
+          tax: extracted.tax ?? payload.taxAmount ?? payload.gstAmount ?? null,
+          date: extracted.date ?? payload.date ?? null,
+          currency: extracted.currency ?? payload.currency ?? null,
+        },
+        confidence: normalizedConfidence,
+        missingFields: payload.missing_fields ?? [],
+        validationFlags: payload.validation_flags ?? [],
+        readyForReview: payload.ready_for_review ?? null,
+      });
       
       toast.success('Receipt scanned successfully!');
     } catch (error) {
-      toast.error('Failed to scan receipt. Please enter details manually.');
+      const message =
+        error.response?.data?.message ||
+        'Failed to scan receipt. Please enter details manually.';
+      toast.error(message);
     } finally {
       setScanning(false);
     }
@@ -342,7 +387,10 @@ const ExpenseCreate = () => {
                       className="hidden"
                       accept="image/*,.pdf"
                       multiple
-                      onChange={(e) => handleFiles(e.target.files)}
+                      onChange={(e) => {
+                        handleFiles(e.target.files);
+                        e.target.value = '';
+                      }}
                     />
                   </label>
                 </p>
@@ -390,16 +438,67 @@ const ExpenseCreate = () => {
 
               {/* OCR Scan Button */}
               {files.length > 0 && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="w-full mt-4"
-                  icon={Camera}
-                  loading={scanning}
-                  onClick={handleOCRScan}
-                >
-                  Scan Receipt with OCR
-                </Button>
+                <>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="w-full mt-4"
+                    icon={Camera}
+                    loading={scanning}
+                    onClick={handleOCRScan}
+                  >
+                    Scan Receipt with OCR
+                  </Button>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    OCR scans image files only. PDFs are uploaded with the expense but not scanned.
+                  </p>
+                </>
+              )}
+
+              {ocrResult && (
+                <div className="mt-4 rounded-xl border border-border bg-muted p-3 space-y-2">
+                  <p className="text-sm font-semibold text-foreground">Scanned Data</p>
+                  <div className="grid grid-cols-1 gap-1 text-xs text-muted-foreground">
+                    <p>Vendor: {ocrResult.extracted.vendor || '-'}</p>
+                    <p>Invoice Number: {ocrResult.extracted.invoice_number || '-'}</p>
+                    <p>Amount: {ocrResult.extracted.amount ?? '-'}</p>
+                    <p>Tax: {ocrResult.extracted.tax ?? '-'}</p>
+                    <p>Date: {ocrResult.extracted.date || '-'}</p>
+                    <p>Currency: {ocrResult.extracted.currency || '-'}</p>
+                    <p>
+                      Confidence:{' '}
+                      {ocrResult.confidence !== null && ocrResult.confidence !== undefined
+                        ? Number(ocrResult.confidence).toFixed(2)
+                        : '-'}
+                    </p>
+                    <p>
+                      Ready For Review:{' '}
+                      {ocrResult.readyForReview === null || ocrResult.readyForReview === undefined
+                        ? '-'
+                        : ocrResult.readyForReview
+                        ? 'Yes'
+                        : 'No'}
+                    </p>
+                  </div>
+
+                  {ocrResult.validationFlags.length > 0 && (
+                    <div>
+                      <p className="text-xs font-medium text-destructive">Validation Flags</p>
+                      <p className="text-xs text-destructive">
+                        {ocrResult.validationFlags.join(', ')}
+                      </p>
+                    </div>
+                  )}
+
+                  {ocrResult.missingFields.length > 0 && (
+                    <div>
+                      <p className="text-xs font-medium text-destructive">Missing Fields</p>
+                      <p className="text-xs text-destructive">
+                        {ocrResult.missingFields.join(', ')}
+                      </p>
+                    </div>
+                  )}
+                </div>
               )}
             </Card>
 
