@@ -16,6 +16,7 @@ import { protect, authorize } from '../middleware/auth.js';
 import { validate, auditLogger } from '../middleware/security.js';
 import { uploadReceipts, handleUploadError } from '../middleware/upload.js';
 import { cacheMiddleware } from '../middleware/cache.js';
+import { attachSignalHook } from '../middleware/signalHook.js';
 
 const router = express.Router();
 
@@ -62,6 +63,17 @@ router
 
 // Routes
 router.route('/stats').get(cacheMiddleware(900), getExpenseStats);
+
+router.post(
+  '/create',
+  uploadReceipts.array('receipts', 5),
+  handleUploadError,
+  expenseValidation,
+  validate,
+  auditLogger('expense.created', 'Expense'),
+  attachSignalHook('expense'),
+  createExpense
+);
 
 router
   .route('/')

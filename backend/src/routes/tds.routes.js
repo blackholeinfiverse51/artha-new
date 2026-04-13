@@ -12,6 +12,7 @@ import {
 } from '../controllers/tds.controller.js';
 import { protect, authorize } from '../middleware/auth.js';
 import { validate, auditLogger } from '../middleware/security.js';
+import { attachSignalHook } from '../middleware/signalHook.js';
 
 const router = express.Router();
 
@@ -36,6 +37,16 @@ router.route('/summary').get(getTDSSummary);
 router.route('/dashboard').get(getTDSDashboard);
 
 router.route('/form26q').get(authorize('accountant', 'admin'), generateForm26Q);
+
+router.post(
+  '/entry',
+  authorize('accountant', 'admin'),
+  tdsEntryValidation,
+  validate,
+  auditLogger('tds.entry_created', 'TDSEntry'),
+  attachSignalHook('payroll'),
+  createTDSEntry
+);
 
 router
   .route('/entries')

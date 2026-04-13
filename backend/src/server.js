@@ -167,6 +167,11 @@ app.use('/api/v1/performance', performanceRoutes);
 app.use('/api/v1/database', databaseRoutes);
 app.use('/api/v1/users', usersRoutes);
 
+// Non-versioned aliases for signal hook entry points
+app.use('/api/expenses', expenseRoutes);
+app.use('/api/invoices', invoiceRoutes);
+app.use('/api/payroll', tdsRoutes);
+
 // Legacy
 app.use('/api', legacyRoutes);
 
